@@ -29,12 +29,14 @@ dataset_directory=/work/cazzanig/datasets_photons_enriched_run3_scouting/
 module=analysis_configs.scouting_run3_photon_enriched_pre_selection
 selection_name=dummy_pre_selection
 
-pfnano_corrections_file=/work/cazzanig/lund_weights_scouting/merged_processing/SVJProcessing/data/corrections_2026-06-10_09-23-50_all_corr.coffea
+pfnano_corrections_file=/work/cazzanig/darkjetsRun3-processing/SVJProcessing/data/corrections_2026-12-03_17-20-38_jme_corr_run3.coffea
 
 year=2024
 
 add_weights_variations=0  # 1 to add PDF/scale weight variations, 0 else
 apply_scouting_jec=0     # 1 to apply custom scouting residual JECs, 0 to disable
+recluster_jets=1                # 1 to recluster jets, 0 to disable
+reclustering_threshold=50.0  # reclustering threshold in GeV
 
 variations=(
     nominal
@@ -634,8 +636,15 @@ make_skims() {
                     else
                         weight_variation_flag=""
                     fi
-                    python skim.py -i ${input_files} -o ${output_file_tmp} -p ${module} -pd ${dataset_name} -y ${year} -nano -mc -xsec ${xsec} -e ${EXECUTOR} -n ${N_WORKERS} -c ${CHUNK_SIZE} --memory ${MEMORY} --cores ${CORES} -pn_tagger ${variation_flag} ${weight_variation_flag} ${scouting_jec_flag} -m 1
-                    #python skim.py -i ${input_files} -o ${output_file_tmp} -p ${module} -pd ${dataset_name} -y ${year} -e ${EXECUTOR} -n ${N_WORKERS} -c ${CHUNK_SIZE} --memory ${MEMORY} --queue ${PARTITION} --cores ${CORES} ${variation_flag} ${weight_variation_flag} ${scouting_jec_flag} -xsec ${xsec} -corrfile ${pfnano_corrections_file} -nano -mc  
+                    if [ "${recluster_jets}" == "1" ]; then
+                        recluster_jets_flag="-recluster"
+                        reclustering_threshold_flag="--reclustering_threshold ${reclustering_threshold}"
+                    else
+                        recluster_jets_flag=""
+                        reclustering_threshold_flag=""
+                    fi
+                    python3 skim.py -i ${input_files} -o ${output_file_tmp} -p ${module} -pd ${dataset_name} -y ${year} -nano -mc -xsec ${xsec} -e ${EXECUTOR} -n ${N_WORKERS} -c ${CHUNK_SIZE} --memory ${MEMORY} --cores ${CORES} -pn_tagger ${variation_flag} ${weight_variation_flag} ${scouting_jec_flag} -corrfile ${pfnano_corrections_file} ${recluster_jets_flag} ${reclustering_threshold_flag}    
+                    #python skim.py -i ${input_files} -o ${output_file_tmp} -p ${module} -pd ${dataset_name} -y ${year} -e ${EXECUTOR} -n ${N_WORKERS} -c ${CHUNK_SIZE} --memory ${MEMORY} --queue ${PARTITION} --cores ${CORES} ${variation_flag} ${weight_variation_flag} ${scouting_jec_flag} -xsec ${xsec} -corrfile ${pfnano_corrections_file} -nano -mc -m 1  
 
                     xrdcp -f ${output_file_tmp} ${output_file}
                     echo ${output_file} has been saved.

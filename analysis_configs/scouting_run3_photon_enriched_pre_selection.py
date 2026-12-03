@@ -8,9 +8,9 @@ import utils.variables_computation.event_variables as event_vars
 from analysis_configs import sequences_photons_enriched_scouting_run3 as sequences
 
 
-GOLDEN_JSON_PATHS = {
-    "2024": "", 
-}
+#GOLDEN_JSON_PATHS = {
+#    "2024": "<absolute_path>/data/golden_jsonCert_Collisions2024_378981_386951_Golden.json"
+#}
 
 
 def process(events, cut_flow, year, primary_dataset="", dataset_name="", pn_tagger=False, **kwargs):
@@ -30,18 +30,20 @@ def process(events, cut_flow, year, primary_dataset="", dataset_name="", pn_tagg
     #events = skimmer_utils.apply_trigger_cut(events, triggers)
     #skimmer_utils.update_cut_flow(cut_flow, "Trigger", events)
 
-    recluster=True
+    #recluster=True
+#
+    ## If recluster is True, a new collection with the reclustered jets is created and
+    ## these are the jets used for the rest of the pre-selection
+    #if recluster: 
+    #    jet_collection = sequences.reclustered_jets_name()
+    #    if len(events) != 0:
+    #        skimmer_utils.is_data(events)
+    #        events = sequences.add_jet_reclustering_branches(events)
+    #else:
+    #    # AK8 jets with 170 clustering threshold (the ones in the ntuples)
+    #    jet_collection = "ScoutingFatPFJetRecluster"
 
-    # If recluster is True, a new collection with the reclustered jets is created and
-    # these are the jets used for the rest of the pre-selection
-    if recluster: 
-        jet_collection = sequences.reclustered_jets_name()
-        if len(events) != 0:
-            events = sequences.add_jet_reclustering_branches(events)
-    else:
-        # AK8 jets with 170 clustering threshold (the ones in the ntuples)
-        jet_collection = "ScoutingFatPFJetRecluster"
-
+    jet_collection = "ScoutingFatPFJetReclusteredTh50GeV"
 
     # Good fat jet filters
     if ak.count(events[f"{jet_collection}_pt"]) != 0:

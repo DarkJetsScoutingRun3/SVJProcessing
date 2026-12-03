@@ -52,7 +52,33 @@ def __get_arguments():
         action='store_true',
     )
 
+    # Switch between Run2 (default, current behaviour) and Run3 corrections
+    parser.add_argument(
+        '-run', '--run',
+        help='LHC run period for which to build the corrections (Run2 or Run3)',
+        default='Run2',
+        choices=['Run2', 'Run3'],
+    )
+
     return parser.parse_args()
+
+
+####
+# Run3 configuration
+# TODO(Run3): verify all era names / campaign tags against the current JME, LUM and
+#             jsonpog-integration recommendations before using in production.
+####
+RUN3_YEARS = ["2022", "2022EE", "2023", "2023BPix"]   # TODO(Run3): add "2024" (and later eras) once recommendations are final
+
+# Mapping of Run3 eras to the jsonpog-integration folder names
+# (https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG)
+RUN3_JSONPOG_TAG = {
+    "2022":     "2022_Summer22",
+    "2022EE":   "2022_Summer22EE",
+    "2023":     "2023_Summer23",
+    "2023BPix": "2023_Summer23BPix",
+    # "2024":   "2024_Summer24",   # TODO(Run3): enable when available
+}
 
 
 def download_raw_files(url,output_dir):
@@ -158,10 +184,71 @@ def download_raw_files(url,output_dir):
 
 
 
-def fetch_and_save_files_corrections(pog,observable,year=None,version=None):
+def fetch_and_save_files_corrections(pog,observable,year=None,version=None,run='Run2'):
 
     path_saved_corrections = ""
-    
+
+    ####
+    # Run3 branch: keeps the same pog/observable structure as Run2, but files live
+    # in different places (mostly correctionlib json.gz from jsonpog-integration).
+    ####
+    if run == 'Run3':
+
+        if pog == 'jme':
+
+            path_saved_corrections = f"{out_path_corrections}/jme_run3/"
+
+            if observable == 'met':
+                # TODO(Run3): MET phi (XY) corrections for Run3 (PuppiMET is the default MET in Run3).
+                #             Find the official source of the Run3 XY corrections, download them to
+                #             {path_saved_corrections}/met/{year}_Run3/ and add the existence check below.
+                if os.path.exists(f"{path_saved_corrections}/met/{year}_Run3/met.json.gz"):
+                    print(f"File met.json.gz already exists in {path_saved_corrections}/met/{year}_Run3")
+                    return path_saved_corrections
+                print(f"TODO(Run3): no download source implemented for Run3 MET XY corrections ({year})")
+
+            if observable == 'jec':
+                # Run3 JEC text files are also in JECDatabase (AK4PFPuppi / AK8PFPuppi)
+                # TODO(Run3): confirm the version names exist in JECDatabase
+                if version:
+                    url = f"https://github.com/cms-jet/JECDatabase/tree/master/textFiles/{version}"
+                    download_raw_files(url=url, output_dir=path_saved_corrections + "/jerc_run3")
+
+            if observable == 'jer':
+                # TODO(Run3): confirm the JER version names exist in JRDatabase
+                if version:
+                    url = f"https://github.com/cms-jet/JRDatabase/tree/master/textFiles/{version}"
+                    download_raw_files(url=url, output_dir=path_saved_corrections + "/jerc_run3")
+
+            if observable == 'jerc_json':
+                # TODO(Run3): alternative to the text files: download jet_jerc.json.gz / fatJet_jerc.json.gz
+                #             from jsonpog-integration POG/JME/{RUN3_JSONPOG_TAG[year]}/ and evaluate
+                #             them with correctionlib instead of coffea's JECStack.
+                #             Note: download_raw_files only handles github.com URLs, a gitlab.cern.ch
+                #             (or /cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration) path is needed here.
+                print(f"TODO(Run3): jet_jerc.json.gz download not implemented ({year})")
+
+        if pog == 'lum':
+
+            path_saved_corrections = f"{out_path_corrections}/lum_run3/"
+            os.makedirs(f"{path_saved_corrections}/{year}_Run3", exist_ok=True)
+
+            if observable == 'pu':
+
+                if os.path.exists(f"{path_saved_corrections}/{year}_Run3/puWeights.json.gz"):
+                    print(f"File puWeights.json.gz already exists in {path_saved_corrections}/{year}_Run3")
+                    return path_saved_corrections
+
+                # TODO(Run3): download puWeights.json.gz from
+                #             jsonpog-integration POG/LUM/{RUN3_JSONPOG_TAG[year]}/puWeights.json.gz
+                #             and save it in {path_saved_corrections}/{year}_Run3/
+                #             (download_raw_files only supports GitHub, so either mirror the files on GitHub
+                #             as done for Run2, or add a gitlab/cvmfs download method)
+                print(f"TODO(Run3): no download source implemented for Run3 PU weights ({year})")
+
+        return path_saved_corrections
+
+
     if pog == 'jme':
         
         #path where to save the corrections
@@ -234,6 +321,41 @@ def get_pu_weight(year, trueint):
     return weight_nom, weight_up, weight_down
 
 
+####
+# PU weight - Run3
+# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/LUM
+####
+def get_pu_weight_run3(year, trueint):
+    # TODO(Run3): verify the correction names inside each Run3 puWeights.json.gz
+    correction = {'2022':     'Collisions2022_355100_357900_eraBCD_GoldenJson',
+                  '2022EE':   'Collisions2022_359022_362760_eraEFG_GoldenJson',
+                  '2023':     'Collisions2023_366403_369802_eraBC_GoldenJson',
+                  '2023BPix': 'Collisions2023_369803_370790_eraD_GoldenJson',
+                  # '2024':   'TODO(Run3)',
+                  }
+    evaluator = correctionlib.CorrectionSet.from_file(f'{out_path_corrections}/lum/'+year+'_Run3/puWeights.json.gz')
+    weight_nom = evaluator[correction[year]].evaluate(trueint, 'nominal')
+    weight_up = evaluator[correction[year]].evaluate(trueint, 'up')
+    weight_down = evaluator[correction[year]].evaluate(trueint, 'down')
+
+    return weight_nom, weight_up, weight_down
+
+
+
+def XY_MET_Correction_run3(year, npv, run, pt, phi, isData):
+
+    # TODO(Run3): implement MET phi (XY) corrections for Run3.
+    #  - Run3 uses PuppiMET by default: check whether XY corrections are recommended for it
+    #  - clamp npv / pt as in Run2 if the Run3 json requires it
+    #  - clamp the run number to the valid range of each era, e.g.:
+    #       2022     (C-D):   355100 - 357900
+    #       2022EE   (E-G):   359022 - 362760
+    #       2023     (C):     366403 - 369802
+    #       2023BPix (D):     369803 - 370790
+    #  - use the correction names of the Run3 json (likely different from 'pt_metphicorr_pfmet_*')
+    raise NotImplementedError(f"TODO(Run3): MET XY corrections for {year} are not implemented yet")
+
+
 
 def XY_MET_Correction(year, npv, run, pt, phi, isData):
     
@@ -271,6 +393,22 @@ def XY_MET_Correction(year, npv, run, pt, phi, isData):
 def jet_factory_factory(files,jec_name_map):
     ext = extractor()
     directory=f'{out_path_corrections}/jme/jerc'
+    for filename in files:
+        ext.add_weight_sets([f"* * {directory+'/'+filename}"])
+    ext.finalize()
+    jec_stack = JECStack(ext.make_evaluator())
+    return CorrectedJetsFactory(jec_name_map, jec_stack)
+
+
+def jet_factory_factory_run3(files,jec_name_map):
+    # Same as jet_factory_factory, but reads from the Run3 directory and skips
+    # factories whose input files are not available yet (TODO placeholders).
+    directory=f'{out_path_corrections}/jme/jerc_run3'
+    missing = [f for f in files if not os.path.exists(directory+'/'+f)]
+    if len(files) == 0 or missing:
+        print(f"TODO(Run3): skipping jet factory, missing files: {missing if missing else 'no files listed'}")
+        return None
+    ext = extractor()
     for filename in files:
         ext.add_weight_sets([f"* * {directory+'/'+filename}"])
     ext.finalize()
@@ -970,6 +1108,212 @@ def build_jet_and_corrections():
     return jet_factory, fatjet_factory, met_factory
 
 
+def build_jet_and_corrections_run3():
+
+    # TODO(Run3): verify all versions below against the latest JME recommendations
+    #             (https://cms-jerc.web.cern.ch/Recommendations/) and update when new tags appear.
+    # NOTE: in Run3 the default jet collections are AK4PFPuppi / AK8PFPuppi.
+    jec_versions = [
+        #"Summer22_22Sep2023_V2_MC",            # 2022 (preEE)
+        #"Summer22EE_22Sep2023_V2_MC",          # 2022EE
+        #"Summer23Prompt23_V1_MC",              # 2023 (preBPix)
+        #"Summer23BPixPrompt23_V1_MC",          # 2023BPix
+        # Data versions (needed for L2L3Residuals)
+        #"Summer22_22Sep2023_RunCD_V2_DATA",    # 2022 C-D
+        #"Summer22EE_22Sep2023_RunE_V2_DATA",   # 2022EE E
+        #"Summer22EE_22Sep2023_RunF_V2_DATA",   # 2022EE F
+        #"Summer22EE_22Sep2023_RunG_V2_DATA",   # 2022EE G
+        #"Summer23Prompt23_RunCv123_V1_DATA",   # 2023 Cv1-3
+        #"Summer23Prompt23_RunCv4_V1_DATA",     # 2023 Cv4
+        #"Summer23BPixPrompt23_RunD_V1_DATA",   # 2023 D
+        # TODO(Run3): 2024 MC / data versions
+        "Winter24HLT_V1_MC",    # 2024 HLT-based JECS (MC)
+    ]
+
+    jer_versions = [
+        #"Summer22_22Sep2023_JRV1_MC",              # 2022
+        #"Summer22EE_22Sep2023_JRV1_MC",            # 2022EE
+        #"Summer23Prompt23_RunCv1234_JRV1_MC",      # 2023
+        #"Summer23BPixPrompt23_RunD_JRV1_MC",       # 2023BPix
+        # TODO(Run3): 2024 JER versions
+    ]
+
+    for version in jec_versions:
+        fetch_and_save_files_corrections(pog='jme', observable='jec', version=version, run='Run3')
+
+    for version in jer_versions:
+        fetch_and_save_files_corrections(pog='jme', observable='jer', version=version, run='Run3')
+
+    # TODO(Run3): check the NanoAOD v12+ branch names (e.g. rho is Rho_fixedGridRhoFastjetAll,
+    #             PuppiMET unclustered variations are ptUnclusteredUp/phiUnclusteredUp, not DeltaX/DeltaY)
+    jec_name_map = {
+    'JetPt': 'pt',
+    'JetMass': 'mass',
+    'JetEta': 'eta',
+    'JetA': 'area',
+    'ptGenJet': 'pt_gen',
+    'ptRaw': 'pt_raw',
+    'massRaw': 'mass_raw',
+    'Rho': 'event_rho',
+    'METpt': 'pt',
+    'METphi': 'phi',
+    'JetPhi': 'phi',
+    'UnClusteredEnergyDeltaX': 'MetUnclustEnUpDeltaX',   # TODO(Run3)
+    'UnClusteredEnergyDeltaY': 'MetUnclustEnUpDeltaY',   # TODO(Run3)
+    }
+
+    # TODO(Run3): PUPPI jets do not get L1FastJet (pileup is removed by PUPPI itself), so the
+    #             chain below is L2Relative + L3Absolute (+ L2L3Residual for data). Confirm this.
+    # AK4 file lists; the AK8 lists are derived from these by replacing AK4PFPuppi -> AK8PFPuppi.
+    # TODO(Run3): check that every AK8PFPuppi file (in particular JER SF / uncertainties) exists.
+    jet_files = {
+        "2022mc": [
+            "Summer22_22Sep2023_V2_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_V2_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_V2_MC_UncertaintySources_AK4PFPuppi.junc.txt",
+            "Summer22_22Sep2023_V2_MC_Uncertainty_AK4PFPuppi.junc.txt",
+            "Summer22_22Sep2023_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer22_22Sep2023_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2022mcNOJER": [
+            "Summer22_22Sep2023_V2_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_V2_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_V2_MC_Uncertainty_AK4PFPuppi.junc.txt",
+        ],
+        "2022mcNOJEC": [
+            "Summer22_22Sep2023_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer22_22Sep2023_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2022EEmc": [
+            "Summer22EE_22Sep2023_V2_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_V2_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_V2_MC_UncertaintySources_AK4PFPuppi.junc.txt",
+            "Summer22EE_22Sep2023_V2_MC_Uncertainty_AK4PFPuppi.junc.txt",
+            "Summer22EE_22Sep2023_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer22EE_22Sep2023_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2022EEmcNOJER": [
+            "Summer22EE_22Sep2023_V2_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_V2_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_V2_MC_Uncertainty_AK4PFPuppi.junc.txt",
+        ],
+        "2022EEmcNOJEC": [
+            "Summer22EE_22Sep2023_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer22EE_22Sep2023_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2023mc": [
+            "Summer23Prompt23_V1_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_V1_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_V1_MC_UncertaintySources_AK4PFPuppi.junc.txt",
+            "Summer23Prompt23_V1_MC_Uncertainty_AK4PFPuppi.junc.txt",
+            "Summer23Prompt23_RunCv1234_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer23Prompt23_RunCv1234_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2023mcNOJER": [
+            "Summer23Prompt23_V1_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_V1_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_V1_MC_Uncertainty_AK4PFPuppi.junc.txt",
+        ],
+        "2023mcNOJEC": [
+            "Summer23Prompt23_RunCv1234_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer23Prompt23_RunCv1234_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2023BPixmc": [
+            "Summer23BPixPrompt23_V1_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_V1_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_V1_MC_UncertaintySources_AK4PFPuppi.junc.txt",
+            "Summer23BPixPrompt23_V1_MC_Uncertainty_AK4PFPuppi.junc.txt",
+            "Summer23BPixPrompt23_RunD_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer23BPixPrompt23_RunD_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        "2023BPixmcNOJER": [
+            "Summer23BPixPrompt23_V1_MC_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_V1_MC_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_V1_MC_Uncertainty_AK4PFPuppi.junc.txt",
+        ],
+        "2023BPixmcNOJEC": [
+            "Summer23BPixPrompt23_RunD_JRV1_MC_PtResolution_AK4PFPuppi.jr.txt",
+            "Summer23BPixPrompt23_RunD_JRV1_MC_SF_AK4PFPuppi.jersf.txt",
+        ],
+        # TODO(Run3): "2024mc", "2024mcNOJER", "2024mcNOJEC"
+        "2024mcNOJER": [
+            "Winter24HLT_V1_MC_L1FastJet_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L2Relative_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L3Absolute_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L2L3Residual_AK4PFHLT.jec.txt",  
+        ],
+
+        # Data entries (L2Relative + L3Absolute + L2L3Residual, no JER)
+        # TODO(Run3): 2023 data residuals may be time-dependent (run-based); check whether a
+        #             run-dependent correction (correctionlib) is required instead of these text files.
+        "2022dataRunCDNOJER": [
+            "Summer22_22Sep2023_RunCD_V2_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_RunCD_V2_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22_22Sep2023_RunCD_V2_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2022EEdataRunENOJER": [
+            "Summer22EE_22Sep2023_RunE_V2_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunE_V2_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunE_V2_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2022EEdataRunFNOJER": [
+            "Summer22EE_22Sep2023_RunF_V2_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunF_V2_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunF_V2_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2022EEdataRunGNOJER": [
+            "Summer22EE_22Sep2023_RunG_V2_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunG_V2_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer22EE_22Sep2023_RunG_V2_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2023dataRunCv123NOJER": [
+            "Summer23Prompt23_RunCv123_V1_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_RunCv123_V1_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_RunCv123_V1_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2023dataRunCv4NOJER": [
+            "Summer23Prompt23_RunCv4_V1_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_RunCv4_V1_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23Prompt23_RunCv4_V1_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+        "2023BPixdataRunDNOJER": [
+            "Summer23BPixPrompt23_RunD_V1_DATA_L2Relative_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_RunD_V1_DATA_L3Absolute_AK4PFPuppi.jec.txt",
+            "Summer23BPixPrompt23_RunD_V1_DATA_L2L3Residual_AK4PFPuppi.jec.txt",
+        ],
+
+        "2024dataNOJER": [
+            "Winter24HLT_V1_MC_L1FastJet_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L2Relative_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L3Absolute_AK4PFHLT.jec.txt",
+            "Winter24HLT_V1_MC_L2L3Residual_AK4PFHLT.jec.txt",  
+        ],
+    }
+
+    # No-residuals data keys (L2+L3 only, no L2L3Residual) for --disable_residuals testing
+    for key in [k for k in jet_files if "data" in k]:
+        jet_files[key + "NORES"] = [f for f in jet_files[key] if "_L2L3Residual_" not in f]
+
+    jet_factory = {
+        key: jet_factory_factory_run3(files=files, jec_name_map=jec_name_map)
+        for key, files in jet_files.items()
+    }
+
+    fatjet_factory = {
+        key: jet_factory_factory_run3(
+            files=[f.replace("AK4PFHLT", "AK8PFHLT") for f in files],
+            jec_name_map=jec_name_map,
+        )
+        for key, files in jet_files.items()
+    }
+
+    # TODO(Run3): CorrectedMETFactory propagates JEC to MET; check it is valid for PuppiMET
+    #             (Type-1 PuppiMET in NanoAOD) and that the unclustered-energy branches match.
+    met_factory = CorrectedMETFactory(jec_name_map)
+
+    return jet_factory, fatjet_factory, met_factory
+
+
 def fetch_lum_corrections():
 
     for year in ["2016APV", "2016", "2017", "2018"]:
@@ -983,8 +1327,38 @@ def fetch_xy_met_corrections():
         #fetch the corrections for the met
         for year in ["2016APV", "2016", "2017", "2018"]:
           _ = fetch_and_save_files_corrections(pog='jme',observable='met',year=year)
-    
+
         return
+
+
+def fetch_lum_corrections_run3():
+
+    for year in RUN3_YEARS:
+        _ = fetch_and_save_files_corrections(pog="lum",observable="pu",year=year,run='Run3')
+
+    return
+
+
+def fetch_xy_met_corrections_run3():
+
+    # TODO(Run3): enable once the Run3 MET XY download in fetch_and_save_files_corrections is implemented
+    for year in RUN3_YEARS:
+        _ = fetch_and_save_files_corrections(pog='jme',observable='met',year=year,run='Run3')
+
+    return
+
+
+def fetch_leptons_corrections_run3():
+
+    # TODO(Run3): electron (EGM) and muon (MUO) scale factors for Run3 from jsonpog-integration
+    #             POG/EGM/{RUN3_JSONPOG_TAG[year]}/ and POG/MUO/{RUN3_JSONPOG_TAG[year]}/
+    #             (the 'egamma' / 'muon' pogs are not implemented in fetch_and_save_files_corrections yet,
+    #             neither for Run2 nor Run3)
+    for year in RUN3_YEARS:
+        fetch_and_save_files_corrections(pog='egamma',observable='ele',year=year,run='Run3')
+        fetch_and_save_files_corrections(pog='muon',observable='mu',year=year,run='Run3')
+
+    return
 
 def fetch_leptons_corrections():
 
@@ -1022,12 +1396,18 @@ def main():
     #build corrections based on the arguments, if include_jme_corrections is True
     corrections_to_include_dict = {}
 
-    print("Building corrections...")
+    is_run3 = (args.run == 'Run3')
+
+    print(f"Building {args.run} corrections...")
 
     if args.include_jme_corrections or args.include_all_corrections:
         print("Including JME corrections...")
 
-        jet_factory, fatjet_factory, met_factory = build_jet_and_corrections()
+        if is_run3:
+            # TODO(Run3): factories whose files are missing are stored as None -> check before use
+            jet_factory, fatjet_factory, met_factory = build_jet_and_corrections_run3()
+        else:
+            jet_factory, fatjet_factory, met_factory = build_jet_and_corrections()
 
         corrections_to_include_dict["jet_factory"] = jet_factory
         corrections_to_include_dict["fatjet_factory"] = fatjet_factory
@@ -1041,15 +1421,26 @@ def main():
     if args.include_pu_corrections or args.include_all_corrections:
         print("Including PU corrections...")
 
-        fetch_lum_corrections()
-
-        corrections_to_include_dict["get_pu_weight"] = get_pu_weight
+        if is_run3:
+            fetch_lum_corrections_run3()
+            corrections_to_include_dict["get_pu_weight"] = get_pu_weight_run3
+        else:
+            fetch_lum_corrections()
+            corrections_to_include_dict["get_pu_weight"] = get_pu_weight
 
     # MET XY corrections are optional and not included with -jme alone.
     if args.include_met_corrections or args.include_all_corrections:
         print("Including MET phi (XY) corrections...")
-        fetch_xy_met_corrections()
-        corrections_to_include_dict["get_met_xy_correction"] = XY_MET_Correction
+        if is_run3:
+            # TODO(Run3): XY_MET_Correction_run3 currently raises NotImplementedError when called
+            fetch_xy_met_corrections_run3()
+            corrections_to_include_dict["get_met_xy_correction"] = XY_MET_Correction_run3
+        else:
+            fetch_xy_met_corrections()
+            corrections_to_include_dict["get_met_xy_correction"] = XY_MET_Correction
+
+    # TODO(Run3): add lepton (EGM/MUO), b-tagging (BTV) and other Run3 corrections here
+    #             (e.g. fetch_leptons_corrections_run3()) once they are implemented.
 
     corrections = build_corrections(corrections_to_include_dict)
 
@@ -1069,6 +1460,9 @@ def main():
 
     if not args.include_all_corrections:
             arguments += "_corr"
+
+    if is_run3:
+            arguments += "_run3"
 
     print(f"Saving corrections to {out_path_corrections}/corrections_{date_time}{arguments}.coffea")
     save(corrections, f'{out_path_corrections}/corrections_{date_time}{arguments}.coffea')

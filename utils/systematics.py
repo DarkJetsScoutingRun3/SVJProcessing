@@ -191,7 +191,7 @@ def build_genjet_idx_manual(jet_eta_reco, jet_phi_reco, jet_eta_gen, jet_phi_gen
     return ak.Array(indices)
 
 
-def make_jets_for_jerc(events,jet_coll, event_rho, correction_key):
+def make_jets_for_jerc(events,jet_coll, event_rho, correction_key,year):
         
         jets = {}
         # Check if rawFactor exists (standard NanoAOD) or use jets as-is (scouting)
@@ -205,15 +205,29 @@ def make_jets_for_jerc(events,jet_coll, event_rho, correction_key):
             jets["pt_raw"] = events[f"{jet_coll}_pt"]
             jets["mass_raw"] = events[f"{jet_coll}_mass"]
         jets["event_rho"] = ak.broadcast_arrays(event_rho, events[f"{jet_coll}_pt"])[0]
+        
+        #Will need to be modified once Jers are implemented for scouting
         if "NOJER" not in correction_key:
-            if "FatJet" in jet_coll:
+            if ("FatJet" in jet_coll) or ("FatPFJet" in jet_coll):
                 m_genMatch_dR2max = 0.4*0.4
                 
                 # TODO: FatJet_genJetAK8Idx should be implemented in CMSSW ntuplizer!
                 # For now, build indices manually as placeholder for testing
-                if f"FatJet_genJetAK8Idx" in events.fields:
-                    genjet_idx = events[f"FatJet_genJetAK8Idx"]
-                else:
+                
+                if year in ["2016", "2016APV", "2017", "2018"]:
+                    if f"FatJet_genJetAK8Idx" in events.fields:
+                        genjet_idx = events[f"FatJet_genJetAK8Idx"]
+                    else:
+                        # Fallback: manual matching (slow, for testing only)
+                        genjet_idx = build_genjet_idx_manual(
+                            events[f"{jet_coll}_eta"],
+                            events[f"{jet_coll}_phi"],
+                            events[f"Gen{jet_coll}_eta"],
+                            events[f"Gen{jet_coll}_phi"],
+                            max_dr=0.4
+                        )
+
+                if year in ["2024"]:
                     # Fallback: manual matching (slow, for testing only)
                     genjet_idx = build_genjet_idx_manual(
                         events[f"{jet_coll}_eta"],
@@ -238,6 +252,7 @@ def make_jets_for_jerc(events,jet_coll, event_rho, correction_key):
             else:
                 m_genMatch_dR2max = 0.2*0.2
                 
+
                 # TODO: Jet_genJetIdx should be implemented in CMSSW ntuplizer!
                 # For now, build indices manually as placeholder for testing
                 if f"{jet_coll}_genJetIdx" in events.fields:
@@ -427,26 +442,43 @@ def apply_jercs_PFNano(
     apply_residuals: bool = True,
     ) -> ak.Array:
 
-    jet_factory = jerc_variations[f'{jet_coll.lower()}_factory']
+    if "FatPFJet" in jet_coll or "FatJet" in jet_coll:
+        jet_factory = jerc_variations['fatjet_factory']
+    if "PFJet" in jet_coll or "Jet" in jet_coll:
+        jet_factory = jerc_variations['jet_factory']
 
     # JER smearing only applies to MC; for data use NOJER key (JEC residuals only)
-    jerc_key_label = "NOJER" if ("data" in run.lower() or not apply_jer) else ""
-    if not apply_residuals and "data" in run.lower():
-        jerc_key_label += "NORES"
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        jerc_key_label = "NOJER" if ("data" in run.lower() or not apply_jer) else ""
+        if not apply_residuals and "data" in run.lower():
+            jerc_key_label += "NORES"
+           
+    #Fo now there are no JERs for 2024 scouting data, so we will use NOJER for now
+    if year in ["2024"]:
+        jerc_key_label = "NOJER" 
+
 
     #build jet corrections
     correction_key = None
-    if "2016" in year:
-        if "APV" in year:
-            correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        if "2016" in year:
+            if "APV" in year:
+                correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            else:
+                correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
         else:
-            correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
-    else:
-        correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+
+    if year in ["2024"]:
+        correction_key = f"{year}{run}{jerc_key_label}"
 
     # Check if using scouting data (rho) or standard NanoAOD (fixedGridRhoFastjetAll)
-    rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
-    jets_input = make_jets_for_jerc(events,jet_coll, rho, correction_key)
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
+    else:
+        rho = events.ScoutingRho_fixedGridRhoFastjetAll
+
+    jets_input = make_jets_for_jerc(events,jet_coll, rho, correction_key,year)
     jets_corrected = jet_factory[correction_key].build(jets_input, jerc_cache)
 
     #extract corrections to jets
@@ -473,30 +505,45 @@ def propagate_jecs_to_MET_PFNano(
                 apply_residuals: bool = True,
                 ) -> ak.Array:
 
-    jet_factory = jerc_variations[f'{jet_coll.lower()}_factory']
+    if "FatPFJet" in jet_coll or "FatJet" in jet_coll:
+        jet_factory = jerc_variations['fatjet_factory']
+    if "PFJet" in jet_coll or "Jet" in jet_coll:
+        jet_factory = jerc_variations['jet_factory']
 
 
     # calculate all variables needed as inputs
-    jerc_key_label = "NOJERNORES" if not apply_residuals else "NOJER"
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        jerc_key_label = "NOJERNORES" if not apply_residuals else "NOJER"
+    
+    if year in ["2024"]:
+        jerc_key_label = "NOJER"
 
 
     #build jet corrections
     correction_key = None
-    if "2016" in year:
-        if "APV" in year:
-            correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        if "2016" in year:
+            if "APV" in year:
+                correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            else:
+                correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
         else:
-            correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
-    else:
-        correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+    
+    if year in ["2024"]:
+        correction_key = f"{year}{run}{jerc_key_label}"
 
     # Check if using scouting data (rho) or standard NanoAOD (fixedGridRhoFastjetAll)
-    rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
+    
+    if year in ["2024"]:
+        rho = events.ScoutingRho_fixedGridRhoFastjetAll
 
     # Use CorrT1METJet for T1 MET jets if available, otherwise fall back to jet_coll
     t1met_coll = "CorrT1METJet" if "CorrT1METJet_pt" in events.fields else jet_coll
 
-    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events,t1met_coll, rho, correction_key), jerc_cache)
+    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events,t1met_coll, rho, correction_key,year), jerc_cache)
 
     #extract corrected jets
     jet_pt_corr_nom  = jets_corrected_nom.pt
@@ -517,9 +564,12 @@ def propagate_jecs_to_MET_PFNano(
     if "RawMET_pt" in events.fields:
         met_pt_raw = events["RawMET_pt"]
         met_phi_raw = events["RawMET_phi"]
-    elif "ScoutMET_pt" in events.fields:
+    elif ("ScoutMET_pt" in events.fields):
         met_pt_raw = events["ScoutMET_pt"]
         met_phi_raw = events["ScoutMET_phi"]
+    elif ("ScoutingMET_pt" in events.fields):
+        met_pt_raw = events["ScoutingMET_pt"]
+        met_phi_raw = events["ScoutingMET_phi"]
     else:
         met_pt_raw = events["MET_pt"]
         met_phi_raw = events["MET_phi"]
@@ -581,7 +631,7 @@ def propagate_jecs_to_METSig_PFNano(
 
     # Check if using scouting data (rho) or standard NanoAOD (fixedGridRhoFastjetAll)
     rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
-    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events,jet_coll, rho, correction_key), jerc_cache)
+    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events,jet_coll, rho, correction_key,year), jerc_cache)
 
     #extract corrected jets
     jet_pt_corr_nom  = jets_corrected_nom.pt
@@ -639,7 +689,10 @@ def calc_jerc_variations_PFNano(
     ) -> ak.Array:
     
 
-    jet_factory = jerc_variations[f'{jet_coll.lower()}_factory']
+    if "FatPFJet" in jet_coll or "FatJet" in jet_coll:
+        jet_factory = jerc_variations['fatjet_factory']
+    if "PFJet" in jet_coll or "Jet" in jet_coll:
+        jet_factory = jerc_variations['jet_factory']
 
     # calculate all variables needed as inputs
     # TODO for now only JEC, no JER, empty string before 
@@ -655,20 +708,28 @@ def calc_jerc_variations_PFNano(
 
     #build jet corrections
     correction_key = None
-    if "2016" in year:
-        if "APV" in year:
-            correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        if "2016" in year:
+            if "APV" in year:
+                correction_key = f"{year.replace('APV','preVFP')}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            else:
+                correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
         else:
-            correction_key = f"2016postVFP{_map_run_to_jec_era(run, year)}{jerc_key_label}"
-    else:
-        correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+            correction_key = f"{year}{_map_run_to_jec_era(run, year)}{jerc_key_label}" 
+
+    if year in ["2024"]:
+        correction_key = f"{year}{run}{jerc_key_label}"
 
     
     # Check if using scouting data (rho) or standard NanoAOD (fixedGridRhoFastjetAll)
-    rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
+    if year in ["2016", "2016APV", "2017", "2018"]:
+        rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
+    if year in ["2024"]:
+        rho = events.ScoutingRho_fixedGridRhoFastjetAll
 
     # Apply JERCs to the main jet collection (Jet or FatJet) — output saved to file
-    jets_input = make_jets_for_jerc(events, jet_coll, rho, correction_key)
+    jets_input = make_jets_for_jerc(events, jet_coll, rho, correction_key, year)
     jets_corrected = jet_factory[correction_key].build(jets_input, jerc_cache)
 
     #extract the direction of the variation
@@ -676,6 +737,7 @@ def calc_jerc_variations_PFNano(
 
     #make dummy x_ratio
     x_ratio = ak.ones_like(jets_corrected.pt)
+
 
     #extract corrections to jets (from jet_coll)
     pt_corr = eval(f"jets_corrected.{access_jerc_corr_jets}.{direction}.pt")
@@ -695,7 +757,7 @@ def calc_jerc_variations_PFNano(
         t1met_coll = "CorrT1METJet" if "CorrT1METJet_pt" in events.fields else jet_coll
         if (t1met_coll != jet_coll) and ("jer" not in variation):
             # Compute JERCs on CorrT1METJet separately for MET propagation only
-            t1met_jets_input = make_jets_for_jerc(events, t1met_coll, rho, correction_key)
+            t1met_jets_input = make_jets_for_jerc(events, t1met_coll, rho, correction_key, year)
             t1met_jets_corrected = jet_factory[correction_key].build(t1met_jets_input, {})
             t1met_pt_corr = eval(f"t1met_jets_corrected.{access_jerc_corr_jets}.{direction}.pt")
             t1met_phi_corr = eval(f"t1met_jets_corrected.{access_jerc_corr_jets}.{direction}.phi")
@@ -717,6 +779,9 @@ def calc_jerc_variations_PFNano(
         elif "ScoutMET_pt" in events.fields:
             met_pt_raw = events["ScoutMET_pt"]
             met_phi_raw = events["ScoutMET_phi"]
+        elif "ScoutingMET_pt" in events.fields:
+            met_pt_raw = events["ScoutingMET_pt"]
+            met_phi_raw = events["ScoutingMET_phi"]
         else:
             met_pt_raw = events["MET_pt"]
             met_phi_raw = events["MET_phi"]
@@ -765,7 +830,7 @@ def calc_unclustered_met_variations_PFNano(
     rho = events.rho if "rho" in events.fields else events.fixedGridRhoFastjetAll
     # Use CorrT1METJet for T1 MET jets if available, otherwise fall back to jet_coll
     t1met_coll = "CorrT1METJet" if "CorrT1METJet_pt" in events.fields else jet_coll
-    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events, t1met_coll, rho, correction_key), jerc_cache)
+    jets_corrected_nom = jet_factory[correction_key].build(make_jets_for_jerc(events, t1met_coll, rho, correction_key,year), jerc_cache)
 
     #extract corrected jets
     jet_pt_corr_nom  = jets_corrected_nom.pt

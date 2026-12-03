@@ -12,6 +12,7 @@ from utils.coffea.n_tree_maker_schema import NTreeMakerSchema
 from utils.coffea.job_submission_helper import get_executor, get_executor_args
 from skimmer import skimmer_utils
 from utils.Logger import *
+from utils.reclustering import jet_constituent_features, recluster, reclustered_jets_name, add_jet_reclustering_branches
 
 
 class Skimmer(processor.ProcessorABC):
@@ -29,6 +30,8 @@ class Skimmer(processor.ProcessorABC):
             apply_scouting_jec=True,
             apply_jer=True,
             apply_residuals=True,
+            recluster=False,
+            reclustering_threshold=50.0
         ):
 
         self.process_function = process_function
@@ -39,6 +42,9 @@ class Skimmer(processor.ProcessorABC):
         self.apply_scouting_jec = apply_scouting_jec
         self.apply_jer = apply_jer
         self.apply_residuals = apply_residuals
+        self.recluster = recluster
+        self.reclustering_threshold = reclustering_threshold
+
         if is_mc:
             self.run = "mc"
         elif run_era:
@@ -53,8 +59,18 @@ class Skimmer(processor.ProcessorABC):
         skimmer_utils.update_cut_flow(cut_flow, "Initial", events)
 
         # Apply scouting JEC corrections to Jet and FatJet before any official JECs/variations
-        if self.apply_scouting_jec:
+        # Added protection to only apply scouting JECs for 2016-2018, since they are not needed for Run3
+        if (self.apply_scouting_jec and self.year <= 2018):
             events = skimmer_utils.apply_scouting_jec_corrections(events, year=str(self.year))
+
+
+        # If recluster is True, a new collection with the reclustered jets is created and
+        # these are the jets used for the rest of the pre-selection
+        if self.recluster: 
+            if len(events) != 0:
+                skimmer_utils.is_data(events)
+                events = add_jet_reclustering_branches(events, pt_min=self.reclustering_threshold)
+        
 
         if skimmer_utils.is_mc(events):
             # Always apply nominal PU reweighting if a corrections file is provided
@@ -312,6 +328,18 @@ def add_coffea_args(parser):
         choices=["scale","pdf","pu","psISR","psFSR"],
         default=[],
     )
+    parser.add_argument(
+        '-recluster', '--recluster',       
+        help='Set True if reclustering of AK8 jets is to be performed', 
+        default=False, 
+        action='store_true',
+    )
+    parser.add_argument(
+        '-reclustering_threshold', '--reclustering_threshold',
+        help='Threshold for reclustering of AK8 jets (default=%(default)s)',
+        type=float,
+        default=50.0,
+    )
 
 
 def __get_arguments():
@@ -421,6 +449,8 @@ def __prepare_uproot_job_kwargs_from_coffea_args(args):
             apply_scouting_jec=not args.disable_scouting_jec,
             apply_jer=not args.disable_jer,
             apply_residuals=not args.disable_residuals,
+            recluster=args.recluster,
+            reclustering_threshold=args.reclustering_threshold,
         ),
         "executor": executor,
         "executor_args": executor_args,
