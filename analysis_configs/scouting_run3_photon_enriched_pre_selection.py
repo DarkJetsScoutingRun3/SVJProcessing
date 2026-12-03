@@ -9,7 +9,7 @@ from analysis_configs import sequences_photons_enriched_scouting_run3 as sequenc
 
 
 GOLDEN_JSON_PATHS = {
-    "2024": "", 
+    "2024": "<absolute_path>/data/golden_jsonCert_Collisions2024_378981_386951_Golden.json"
 }
 
 
@@ -17,12 +17,12 @@ def process(events, cut_flow, year, primary_dataset="", dataset_name="", pn_tagg
     """Draft of scouting Run3 photon enriched pre-selection (dummy version)."""
 
     # Golden JSON lumi mask (data only)
-    #if skimmer_utils.is_data(events) and len(events) != 0:
-    #    from coffea.lumi_tools import LumiMask
-    #    lumi_mask = LumiMask(GOLDEN_JSON_PATHS[year])
-    #    mask = lumi_mask(events.run, events.lumSec)
-    #    events = events[mask]
-    #    skimmer_utils.update_cut_flow(cut_flow, "GoldenJSON", events)
+    if skimmer_utils.is_data(events) and len(events) != 0:
+        from coffea.lumi_tools import LumiMask
+        lumi_mask = LumiMask(GOLDEN_JSON_PATHS[year])
+        mask = lumi_mask(events.run, events.lumSec)
+        events = events[mask]
+        skimmer_utils.update_cut_flow(cut_flow, "GoldenJSON", events)
 
 
     # Trigger event selection
