@@ -13,11 +13,6 @@ from analysis_configs import objects_definition_run3_photon_enriched_scouting as
 
 from utils.Logger import *
 
-RECLUSTER_PT_MIN = 100.0   
-
-def reclustered_jets_name(pt_min=RECLUSTER_PT_MIN):
-    """Name of the collection of the reclustered jets"""
-    return f"ScoutingFatPFJetReclusteredTh{int(pt_min)}GeV"
 
 
 def apply_good_ak8_jet_filter(events, jets="ScoutingFatPFJetRecluster"):
@@ -504,32 +499,3 @@ def remove_collections(events):
     
     return events
 
-def add_jet_reclustering_branches(events, radius=0.8, pt_min=RECLUSTER_PT_MIN):
-    """Recluster the AK8 jets from the ScoutingPFCandidates collection
-
-    Writes a new collection: reclustered_jets_name(pt_min), with pt, eta, phi, mass and the multiplicities 
-    and energy fractions recomputed from the constituents, and its PF candidate matching table.
-    """
-      
-    name = reclustered_jets_name(pt_min) #new collection name
-    candidates = {var: events[f"ScoutingPFCandidate_{var}"] for var in ("pt", "eta", "phi", "mass", "pdgId")}
-    
-    #reclustered jets calculation
-    jets, cand_idx, jet_idx = recluster(candidates["pt"], candidates["eta"], candidates["phi"], candidates["mass"],
-                                        radius=radius, pt_min=pt_min)
-
-    for var in ("pt", "eta", "phi", "mass"):
-        events[f"{name}_{var}"] = jets[var]
-
-    #adding new jet matching tables
-    events[f"{name}PFCands_jetIdx"] = jet_idx
-    events[f"{name}PFCands_pFCandsIdx"] = cand_idx
-
-    # adding jet multiplicities and energy fractions
-    features = jet_constituent_features(candidates["pt"], candidates["eta"], candidates["mass"], candidates["pdgId"],
-                                        cand_idx, jet_idx, ak.num(jets.pt))
-    for var, values in features.items():
-        events[f"{name}_{var}"] = values
-
-
-    return events
