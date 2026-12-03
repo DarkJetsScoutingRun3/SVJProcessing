@@ -902,7 +902,7 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
         met_phi_official_only,
     ):
         # Keep a consistent set of MET snapshots for validation and diagnostics.
-        met_base = "ScoutMET" if "ScoutMET_pt" in events_obj.fields else "MET"
+        met_base = "ScoutMET" if "ScoutMET_pt" in events_obj.fields else "ScoutingMET" if "ScoutingMET_pt" in events_obj.fields else "MET"
         events_obj[f"{met_base}_pt"] = met_pt_all_corr
         events_obj[f"{met_base}_phi"] = met_phi_all_corr
         events_obj[f"{met_base}_pt_uncorr"] = met_pt_uncorr
@@ -951,7 +951,10 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
         jerc_variations = load(pfnano_sys_file)
         #CZZ: first compute the JEC variations for AK4 and AK8 jets
         for radius in [4, 8]:
-            jet_coll = "Jet" if radius == 4 else "FatJet"
+            if year in ["2016", "2016APV","2017","2018"]:
+                jet_coll = "Jet" if radius == 4 else "FatJet"
+            else:
+                jet_coll = "ScoutingPFJetRecluster" if radius == 4 else "ScoutingFatPFJetReclusteredTh50GeV"
 
             if variation in ["nominal"]:
 
@@ -990,7 +993,8 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                         met_pt_official,
                         met_phi_official,
                     )
-                    _apply_xy_to_met(events)
+                    if year in ["2016", "2016APV","2017","2018"]:
+                        _apply_xy_to_met(events)
 
                     #Here propagate the corrections to METSignificance
                     # met_sig_corr_nom = propagate_jecs_to_METSig_PFNano(events,
@@ -1022,7 +1026,7 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                 # Save uncorrected jet values
                 events[f"{jet_coll}_pt_uncorr"] = jerc_pt_uncorr
                 events[f"{jet_coll}_mass_uncorr"] = jerc_mass_uncorr
-                # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder)
+                # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder) - this is for the large radius jets
                 if f"{jet_coll}PFCands_jetIdx" in events.fields:
                     jerc_pf_cand_jet_idx = events[f"{jet_coll}PFCands_jetIdx"]
                     jerc_sorted_pf_cand_jet_idx = ak.Array([p[idx] for idx, p in zip(jerc_pf_cand_jet_idx, jerc_permutation)])
@@ -1068,7 +1072,8 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                             met_pt_official,
                             met_phi_official,
                         )
-                        _apply_xy_to_met(events)
+                        if year in ["2016", "2016APV","2017","2018"]:
+                            _apply_xy_to_met(events)
 
                     #unpack corrected_JERC_jets
                     jerc_corr_pt, jerc_corr_eta, jerc_corr_phi, jerc_corr_mass, jerc_pt_uncorr, jerc_mass_uncorr = corrected_JERC_jets
@@ -1140,7 +1145,8 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                             met_pt_official,
                             met_phi_official,
                         )
-                        _apply_xy_to_met(events)
+                        if year in ["2016", "2016APV","2017","2018"]:
+                            _apply_xy_to_met(events)
 
                         #Here propagate the corrections to METSignificance
                         # met_sig_corr_nom = propagate_jecs_to_METSig_PFNano(events,
@@ -1194,8 +1200,11 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                     # Save uncorrected jet values
                     events[f"{jet_coll}_pt_uncorr"] = pt_uncorr
                     events[f"{jet_coll}_mass_uncorr"] = mass_uncorr
+                    
                     #add corr factor for custom SVJ JEC
-                    events[f"{jet_coll}_corrSVJJEC"] = custom_corr_factor
+                    if variation in ["SVJjec_up", "SVJjec_down"]:
+                        events[f"{jet_coll}_corrSVJJEC"] = custom_corr_factor
+                    
                     # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder)
                     if f"{jet_coll}PFCands_jetIdx" in events.fields:
                         pf_cand_jet_idx = events[f"{jet_coll}PFCands_jetIdx"]
@@ -1215,7 +1224,8 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                             met_ptcorr,
                             met_phicorr,
                         )
-                        _apply_xy_to_met(events)
+                        if year in ["2016", "2016APV","2017","2018"]:
+                            _apply_xy_to_met(events)
 
                         #Here propagate the corrections to METSignificance
                         #CZZ: MET must come from jerc varied collections, otherwise nominal when running the unclustered energy variation
@@ -1263,48 +1273,51 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
         #add the MET corrections
         events["ScoutMET_pt"] = met_ptcorr
         events["ScoutMET_phi"] = met_phicorr
-        _apply_xy_to_met(events)
+        if year in ["2016", "2016APV","2017","2018"]:
+            _apply_xy_to_met(events)
 
 
         #CZZ: first compute the JEC variations for AK4 and AK8 jets
-        for radius in [4, 8]:
-            jet_coll = "Jet" if radius == 4 else "FatJet"
-            
-            #here apply JEC by default (undo JECs, and reapply them)
-            corrected_JEC_jets  = apply_jercs_PFNano(
-                    events,
-                    year,
-                    run,
-                    jet_coll,
-                    jerc_variations,
-                    jerc_cache,
-                    apply_jer=apply_jer,
-                    apply_residuals=apply_residuals,
-                    )
-            
-            #unpack corrected_JER_jets
-            jec_corr_pt, jec_corr_eta, jec_corr_phi, jec_corr_mass, jec_pt_uncorr, jec_mass_uncorr = corrected_JEC_jets
+        if year in ["2016", "2016APV","2017","2018"]:
+            for radius in [4, 8]:
 
-            #adding the JER varied jets to the events
-            jec_permutation = ak.argsort(jec_corr_pt, ascending=False)
-            jec_corr_pt = jec_corr_pt[jec_permutation]
-            jec_corr_eta = jec_corr_eta[jec_permutation]
-            jec_corr_phi = jec_corr_phi[jec_permutation]
-            jec_corr_mass = jec_corr_mass[jec_permutation]
-            jec_pt_uncorr = jec_pt_uncorr[jec_permutation]
-            jec_mass_uncorr = jec_mass_uncorr[jec_permutation]
-            events[f"{jet_coll}_pt"] = jec_corr_pt
-            events[f"{jet_coll}_eta"] = jec_corr_eta
-            events[f"{jet_coll}_phi"] = jec_corr_phi
-            events[f"{jet_coll}_mass"] = jec_corr_mass
-            # Save uncorrected jet values
-            events[f"{jet_coll}_pt_uncorr"] = jec_pt_uncorr
-            events[f"{jet_coll}_mass_uncorr"] = jec_mass_uncorr
-            # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder)
-            if f"{jet_coll}PFCands_jetIdx" in events.fields:
-                jec_pf_cand_jet_idx = events[f"{jet_coll}PFCands_jetIdx"]
-                jec_sorted_pf_cand_jet_idx = ak.Array([p[idx] for idx, p in zip(jec_pf_cand_jet_idx, jec_permutation)])
-                events[f"{jet_coll}PFCands_jetIdx"] = jec_sorted_pf_cand_jet_idx
+                jet_coll = "Jet" if radius == 4 else "FatJet"
+
+                #here apply JEC by default (undo JECs, and reapply them)
+                corrected_JEC_jets  = apply_jercs_PFNano(
+                        events,
+                        year,
+                        run,
+                        jet_coll,
+                        jerc_variations,
+                        jerc_cache,
+                        apply_jer=apply_jer,
+                        apply_residuals=apply_residuals,
+                        )
+
+                #unpack corrected_JER_jets
+                jec_corr_pt, jec_corr_eta, jec_corr_phi, jec_corr_mass, jec_pt_uncorr, jec_mass_uncorr = corrected_JEC_jets
+
+                #adding the JER varied jets to the events
+                jec_permutation = ak.argsort(jec_corr_pt, ascending=False)
+                jec_corr_pt = jec_corr_pt[jec_permutation]
+                jec_corr_eta = jec_corr_eta[jec_permutation]
+                jec_corr_phi = jec_corr_phi[jec_permutation]
+                jec_corr_mass = jec_corr_mass[jec_permutation]
+                jec_pt_uncorr = jec_pt_uncorr[jec_permutation]
+                jec_mass_uncorr = jec_mass_uncorr[jec_permutation]
+                events[f"{jet_coll}_pt"] = jec_corr_pt
+                events[f"{jet_coll}_eta"] = jec_corr_eta
+                events[f"{jet_coll}_phi"] = jec_corr_phi
+                events[f"{jet_coll}_mass"] = jec_corr_mass
+                # Save uncorrected jet values
+                events[f"{jet_coll}_pt_uncorr"] = jec_pt_uncorr
+                events[f"{jet_coll}_mass_uncorr"] = jec_mass_uncorr
+                # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder)
+                if f"{jet_coll}PFCands_jetIdx" in events.fields:
+                    jec_pf_cand_jet_idx = events[f"{jet_coll}PFCands_jetIdx"]
+                    jec_sorted_pf_cand_jet_idx = ak.Array([p[idx] for idx, p in zip(jec_pf_cand_jet_idx, jec_permutation)])
+                    events[f"{jet_coll}PFCands_jetIdx"] = jec_sorted_pf_cand_jet_idx
 
          
 
