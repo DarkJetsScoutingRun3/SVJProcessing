@@ -403,7 +403,7 @@ def jet_factory_factory(files,jec_name_map):
 def jet_factory_factory_run3(files,jec_name_map):
     # Same as jet_factory_factory, but reads from the Run3 directory and skips
     # factories whose input files are not available yet (TODO placeholders).
-    directory=f'{out_path_corrections}/jme/jerc_run3'
+    directory=f'{out_path_corrections}/jme_run3/jerc_run3'
     missing = [f for f in files if not os.path.exists(directory+'/'+f)]
     if len(files) == 0 or missing:
         print(f"TODO(Run3): skipping jet factory, missing files: {missing if missing else 'no files listed'}")

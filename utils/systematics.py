@@ -444,7 +444,7 @@ def apply_jercs_PFNano(
 
     if "FatPFJet" in jet_coll or "FatJet" in jet_coll:
         jet_factory = jerc_variations['fatjet_factory']
-    if "PFJet" in jet_coll or "Jet" in jet_coll:
+    elif "PFJet" in jet_coll or "Jet" in jet_coll:
         jet_factory = jerc_variations['jet_factory']
 
     # JER smearing only applies to MC; for data use NOJER key (JEC residuals only)

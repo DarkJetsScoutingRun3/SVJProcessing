@@ -5,13 +5,18 @@ def is_good_ak8_jet(jets_ak8):
 
 def is_analysis_ak8_jet(jets_ak8):
     return (
-        (jets_ak8.pt > 100) # changed for the reclustering
+        (jets_ak8.pt > 50.) 
         & (abs(jets_ak8.eta) < 2.4)
     )
 
 
 def is_good_ak4_jet(jets):
     return jets.id == 1
+
+
+def is_good_scouting_photon(photons):
+    # Run2 ID cut for ScoutingPhotons, but need to discuss this at some point
+    return photons.hOverE < 1.
 
 
 def is_analysis_ak4_jet(jets):
@@ -37,6 +42,7 @@ def is_analysis_muon(muons):
 def is_veto_electron(electrons):
     return (
         is_analysis_electron(electrons)
+        & (electrons.id == 1) 
         & (abs(electrons.iso) < 0.1)
     )
 
@@ -44,6 +50,7 @@ def is_veto_electron(electrons):
 def is_veto_muon(muons):
     return (
         is_analysis_muon(muons)
+        & (muons.id == 1)
         & (abs(muons.iso) < 0.4)
     )
 
