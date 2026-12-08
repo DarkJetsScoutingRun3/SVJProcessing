@@ -311,7 +311,7 @@ def is_mc(events):
         return "Weight" in events.fields
     else:
         #return "genWeight" in events.fields
-        return "GenFatJet_pt" in events.fields
+        return "GenFatJet_pt" in events.fields or "GenJetAK8_pt" in events.fields # modified to accept also the collection name in Run3 tuples
 
 
 def is_data(events):
@@ -849,6 +849,8 @@ def apply_pu_nominal_weight(events, year, pfnano_sys_file, is_nano=False):
         else:
             return events
         variations_factory = load(pfnano_sys_file)
+        if "get_pu_weight" not in variations_factory:      # Run 3 scouting corrections file: no PU weights
+            return events
     else:
         raise NotImplementedError()
 
