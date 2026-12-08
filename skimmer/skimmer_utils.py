@@ -1026,10 +1026,17 @@ def apply_variation_pfnano(events, variation, year, run, pfnano_sys_file, apply_
                 # Save uncorrected jet values
                 events[f"{jet_coll}_pt_uncorr"] = jerc_pt_uncorr
                 events[f"{jet_coll}_mass_uncorr"] = jerc_mass_uncorr
+                # The other branches of the jets (energy fractions etc...) in the same new order
+                jerc_corrected_fields = [f"{jet_coll}_{var}" for var in ("pt", "eta", "phi", "mass", "pt_uncorr", "mass_uncorr")]
+                for field in events.fields:
+                    if field.startswith(f"{jet_coll}_") and field not in jerc_corrected_fields:
+                        events[field] = events[field][jerc_permutation]
+                
                 # Only update PFCands jetIdx if it exists (maps PFCand→jet, needs updating when jets reorder) - this is for the large radius jets
                 if f"{jet_coll}PFCands_jetIdx" in events.fields:
                     jerc_pf_cand_jet_idx = events[f"{jet_coll}PFCands_jetIdx"]
-                    jerc_sorted_pf_cand_jet_idx = ak.Array([p[idx] for idx, p in zip(jerc_pf_cand_jet_idx, jerc_permutation)])
+                    jerc_inverse_permutation = ak.argsort(jerc_permutation)      # old index of the jet -> new index (jerc_permutation is new -> old)
+                    jerc_sorted_pf_cand_jet_idx = ak.Array([p[idx] for idx, p in zip(jerc_pf_cand_jet_idx, jerc_inverse_permutation)])
                     events[f"{jet_coll}PFCands_jetIdx"] = jerc_sorted_pf_cand_jet_idx
 
 

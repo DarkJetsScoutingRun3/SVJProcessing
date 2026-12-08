@@ -60,7 +60,7 @@ class Skimmer(processor.ProcessorABC):
 
         # Apply scouting JEC corrections to Jet and FatJet before any official JECs/variations
         # Added protection to only apply scouting JECs for 2016-2018, since they are not needed for Run3
-        if (self.apply_scouting_jec and self.year <= 2018):
+        if (self.apply_scouting_jec and int(self.year) <= 2018):
             events = skimmer_utils.apply_scouting_jec_corrections(events, year=str(self.year))
 
 
