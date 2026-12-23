@@ -7,6 +7,8 @@ from utils.data.triggers import primary_dataset_triggers
 from utils.tree_maker.triggers import trigger_table
 from utils.awkward_array_utilities import as_type
 from utils.reclustering import jet_constituent_features, recluster 
+from utils.variables_computation import photon_variables as photon_vars
+from utils.variables_computation import lepton_isolation as lepton_iso
 # from utils.variables_computation import jet_variables as jet_vars
 # import analysis_configs.physics_objects_nano_aod as physicsObj
 from analysis_configs import objects_definition_run3_photon_enriched_scouting as obj
@@ -17,8 +19,7 @@ from utils.Logger import *
 
 def apply_good_ak8_jet_filter(events, jets="ScoutingFatPFJetRecluster"):
     # events = add_branches_for_ak8_jet_id(events) # reads variables from ntuplizer now, no need to recompute them
-    #maybe we will call this once done some preliminary studies
-    #events = add_ak8_jet_id_branch(events)
+    events = add_ak8_jet_id_branch(events, jets=jets)
     
     ak8_jets = ak.zip(
         {
@@ -26,16 +27,15 @@ def apply_good_ak8_jet_filter(events, jets="ScoutingFatPFJetRecluster"):
             "mass": events[f"{jets}_mass"],
             "eta": events[f"{jets}_eta"],
             "phi": events[f"{jets}_phi"],
-            #"id": events[f"{jets}_jetId"],
+            "id": events[f"{jets}_jetId"],
         },
         with_name="PtEtaPhiMLorentzVector",
     )
 
     
     
-    #good_ak8_jets_filter = ak.all(obj.is_good_ak8_jet(analysis_jets), axis=1)
-    #for now all analysis jets are considered good, we will need to update this once we have a better understanding of the jet id variables
-    good_ak8_jets_filter = ak.all(obj.is_analysis_ak8_jet(ak8_jets), axis=1)
+    analysis_jets = ak8_jets[obj.is_analysis_ak8_jet(ak8_jets)]
+    good_ak8_jets_filter = ak.all(obj.is_good_ak8_jet(analysis_jets), axis=1)
     events = events[good_ak8_jets_filter]
 
     return events
@@ -48,7 +48,7 @@ def add_ak8_jet_id_branch(events, jets="ScoutingFatPFJetRecluster"):
     passID = ((abs(events[f"{jets}_eta"]) <= 2.6)
                    & (CHM > 0)
                    & (events[f"{jets}_chHEF"] > 0)
-                   & (events[f"{jets}_neHEF"] < 0.9)
+                   #& (events[f"{jets}_neHEF"] < 0.9)
                    & (NumConst > 1)
                    #& (events[f"{jets}_neEmEF"] < 0.9)
                    & (events[f"{jets}_muEF"] < 0.8)
@@ -122,7 +122,7 @@ def add_ak4_jet_id_branch(events):
                    & (events.ScoutingPFJetRecluster_chHEF > 0)
                    & (events.ScoutingPFJetRecluster_neHEF < 0.9)
                    & (NumConst > 1)
-                   #& (events.ScoutingPFJetRecluster_neEmEF < 0.9)
+                   & (events.ScoutingPFJetRecluster_neEmEF < 0.9)
                    & (events.ScoutingPFJetRecluster_muEF < 0.8)
                    & (events.ScoutingPFJetRecluster_chEmEF < 0.8))
 
@@ -132,46 +132,43 @@ def add_ak4_jet_id_branch(events):
 
     return events
 
-#TODO: to be updated
+def _compute_electron_id(events):
+    # Veto electron ID based on offline, had to remove relIso and pass conversion ratio requirements
+    # Barrel: |eta| < 1.479, Endcap: 1.479 < |eta| < 2.5
+    is_barrel = abs(events["ScoutingElectron_eta"]) < 1.479
 
-#def _compute_electron_id(events):
-#    # Veto electron ID based on offline, had to remove relIso and pass conversion ratio requirements
-#    # Barrel: |eta| < 1.479, Endcap: 1.479 < |eta| < 2.5
-#    is_barrel = abs(events["Electron_eta"]) < 1.479
-#
-#    sieie_cut = ak.where(is_barrel, 0.015, 0.045)
-#    hoe_cut = 0.2
-#    detain_cut = ak.where(is_barrel, 0.008, 0.012)
-#    dphiin_cut = 0.06
-#    ecaliso_cut = ak.where(is_barrel, 0.25, 0.1)
-#    trkiso_cut = 0.001
-#    hcaliso_cut = ak.where(is_barrel, 0.4, 0.6)
-#    #ooEMOop_cut = ak.where(is_barrel, 0.209, 0.132)
-#    #mhits_cut = ak.where(is_barrel, 2, 3)
-#
-#    electron_energy = events["Electron_pt"] * np.cosh(events["Electron_eta"])
-#
-#    passID = (
-#        (events["Electron_sieie"] < sieie_cut)
-#        & (abs(events["Electron_detain"]) < detain_cut)
-#        & (abs(events["Electron_dphiin"]) < dphiin_cut)
-#        & (events["Electron_hoe"] < hoe_cut)
-#        & (events["Electron_ecaliso"] / electron_energy < ecaliso_cut)
-#        & (events["Electron_hcaliso"] / electron_energy < hcaliso_cut)
-#        & (events["Electron_trkiso"] / electron_energy < trkiso_cut)
-#        #& (abs(events["Electron_ooEMOop"]) < ooEMOop_cut)
-#        #& (events["Electron_mHits"] <= mhits_cut)
-#    )
-#    return as_type(passID, int)
-#
-#
-#def _compute_muon_id(events):
-#    # Loose muon ID: global muon or tracker muon
-#    passID = (
-#        events["Muon_isGlobal"]
-#        | events["Muon_isTracker"]
-#    )
-#    return as_type(passID, int)
+    sieie_cut = ak.where(is_barrel, 0.015, 0.045)
+    hoe_cut = 0.2
+    detain_cut = ak.where(is_barrel, 0.008, 0.012)
+    dphiin_cut = 0.06
+    ecaliso_cut = ak.where(is_barrel, 0.25, 0.1)
+    trkiso_cut = 0.001
+    hcaliso_cut = ak.where(is_barrel, 0.4, 0.6)
+    #ooEMOop_cut = ak.where(is_barrel, 0.209, 0.132)
+    #mhits_cut = ak.where(is_barrel, 2, 3)
+
+    electron_energy = events["ScoutingElectron_pt"] * np.cosh(events["ScoutingElectron_eta"])
+
+    passID = (
+        (events["ScoutingElectron_sigmaIetaIeta"] < sieie_cut)
+        & (abs(events["ScoutingElectron_dEtaIn"]) < detain_cut)
+        & (abs(events["ScoutingElectron_dPhiIn"]) < dphiin_cut)
+        & (events["ScoutingElectron_hOverE"] < hoe_cut)
+        & (events["ScoutingElectron_ecalIso"] / electron_energy < ecaliso_cut)
+        & (events["ScoutingElectron_hcalIso"] / electron_energy < hcaliso_cut)
+        & (events["ScoutingElectron_trackIso"] / electron_energy < trkiso_cut)
+        #& (abs(events["Electron_ooEMOop"]) < ooEMOop_cut)
+        #& (events["Electron_mHits"] <= mhits_cut)
+    )
+    return as_type(passID, int)
+
+
+def _compute_muon_id(events):
+    # Loose muon ID: global muon or tracker muon (ScoutingMuonVtx_type: bit 1 global, bit 2 tracker)
+    passID = (
+        (events["ScoutingMuonVtx_type"] & 6) != 0
+    )
+    return as_type(passID, int)
 
 
 def add_good_ak8_jet_branch(events, jets="ScoutingFatPFJetRecluster"):
@@ -181,14 +178,14 @@ def add_good_ak8_jet_branch(events, jets="ScoutingFatPFJetRecluster"):
             "mass": events[f"{jets}_mass"],
             "eta": events[f"{jets}_eta"],
             "phi": events[f"{jets}_phi"],
-            #"id": events[f"{jets}_jetId"],
+            "id": events[f"{jets}_jetId"],
         },
         with_name="PtEtaPhiMLorentzVector",
     )
     
     is_good_analysis_ak8_jet = (
         obj.is_analysis_ak8_jet(ak8_jets)
-        #& obj.is_good_ak8_jet(ak8_jets)
+        & obj.is_good_ak8_jet(ak8_jets)
     )
 
     #add new branch to the events
@@ -229,130 +226,185 @@ def add_good_ak4_jet_branch(events):
 #    events["PV_isGood"] = as_type(is_good_pv, int)
 #    return events
 
-
-#TODO: will need to see if we need this.
-#def add_veto_leptons_branches(events):
-#    electrons, muons = _build_scouting_lepton_collections(events)
-#    if electrons is None or muons is None:
-#        print("Warning: missing electron or muon collections, cannot compute veto lepton branches")
-#        n_events = ak.num(events.FatJet_pt, axis=0)
-#        events["Electron_isVeto"] = as_type(ak.Array([[]] * n_events), int)
-#        events["Muon_isVeto"] = as_type(ak.Array([[]] * n_events), int)
-#    else:
-#        is_good_electron = (obj.is_veto_electron(electrons))
-#        is_good_muon = (obj.is_veto_muon(muons))
-#        events["Electron_isVeto"] = is_good_electron 
-#        events["Muon_isVeto"] = is_good_muon
-#    return events
-
-
-#def _build_scouting_lepton_collections(events):
-#    required_fields = [
-#        "Electron_pt",
-#        "Electron_eta",
-#        "Electron_combinedMiniIso",
-#        "Electron_sieie",
-#        "Electron_detain",
-#        "Electron_dphiin",
-#        "Electron_hoe",
-#        "Electron_ecaliso",
-#        "Electron_hcaliso",
-#        "Electron_trkiso",
-#        #"Electron_ooEMOop",
-#        #"Electron_mHits",
-#        "rho",
-#        "Muon_pt",
-#        "Muon_eta",
-#        "Muon_combinedMiniIso",
-#        "Muon_isGlobal",
-#        "Muon_isTracker",
-#    ]
-#
-#    if any(field not in events.fields for field in required_fields):
-#        return None, None
-#
-#    electrons = ak.zip(
-#        {
-#            "pt": events["Electron_pt"],
-#            "eta": events["Electron_eta"],
-#            "iso": events["Electron_combinedMiniIso"],
-#            "id": _compute_electron_id(events),
-#        }
-#    )
-#
-#    muons = ak.zip(
-#        {
-#            "pt": events["Muon_pt"],
-#            "eta": events["Muon_eta"],
-#            "iso": events["Muon_combinedMiniIso"],
-#            "id": _compute_muon_id(events),
-#        }
-#    )
-#
-#    return electrons, muons
-
-#def __get_number_of_veto_leptons(
-#        events,
-#        electron_extra_condition=None,
-#        muon_extra_condition=None,
-#    ):
-#
-#    electrons, muons = _build_scouting_lepton_collections(events)
-#    if electrons is None or muons is None:
-#        return ak.zeros_like(ak.num(events.FatJet_pt, axis=1), dtype=np.int64)
-#
-#    electron_condition = obj.is_veto_electron(electrons)
-#    if electron_extra_condition is not None:
-#        electron_condition = electron_condition & electron_extra_condition
-#
-#    muon_condition = obj.is_veto_muon(muons)
-#    if muon_extra_condition is not None:
-#        muon_condition = muon_condition & muon_extra_condition
-#
-#    veto_electrons = electrons[electron_condition]
-#    veto_muons = muons[muon_condition]
-#    n_veto_electrons = ak.count(veto_electrons.pt, axis=1)
-#    n_veto_muons = ak.count(veto_muons.pt, axis=1)
-#    n_veto_leptons = n_veto_electrons + n_veto_muons
-#
-#    return n_veto_leptons
+def _compute_mini_isolation(events, leptons):
+    lepton_vectors = ak.zip(
+        {
+            "pt": events[f"{leptons}_pt"],
+            "eta": events[f"{leptons}_eta"],
+            "phi": events[f"{leptons}_phi"],
+            "mass": events[f"{leptons}_m"],
+        },
+        with_name="PtEtaPhiMLorentzVector",
+    )
+    pf_cands = ak.zip(
+        {
+            "pt": events["ScoutingPFCandidate_pt"],
+            "eta": events["ScoutingPFCandidate_eta"],
+            "phi": events["ScoutingPFCandidate_phi"],
+            "mass": events["ScoutingPFCandidate_mass"],
+            "pdgId": events["ScoutingPFCandidate_pdgId"],
+            "vertex": events["ScoutingPFCandidate_vertexIndex"],
+        },
+        with_name="PtEtaPhiMLorentzVector",
+    )
+    return lepton_iso.calculate_leptons_mini_isolation(lepton_vectors, pf_cands)
 
 
-#def add_n_lepton_veto_branch(events):
-#    n_veto_leptons = __get_number_of_veto_leptons(
-#        events,
-#        electron_extra_condition=None,
-#        muon_extra_condition=None,
-#    )
-#
-#    events = ak.with_field(
-#        events,
-#        n_veto_leptons,
-#        "nVetoLeptons",
-#    )
-#
-#    return events
+def add_veto_leptons_branches(events):
+    electrons, muons = _build_scouting_lepton_collections(events)
+    if electrons is None or muons is None:
+        log.warning("missing scouting lepton or PF candidate branches, cannot compute veto lepton branches")
+        events["nVetoLeptons"] = np.zeros(len(events), dtype=np.int64)
+    else:
+        is_good_electron = as_type(obj.is_veto_electron(electrons), int)
+        is_good_muon = as_type(obj.is_veto_muon(muons), int)
+        events["ScoutingElectron_looseId"] = electrons.id
+        events["ScoutingElectron_miniIso"] = electrons.iso
+        events["ScoutingElectron_isVeto"] = is_good_electron
+        events["ScoutingMuonVtx_looseId"] = muons.id
+        events["ScoutingMuonVtx_miniIso"] = muons.iso
+        events["ScoutingMuonVtx_isVeto"] = is_good_muon
+        events["nVetoLeptons"] = ak.sum(is_good_electron, axis=1) + ak.sum(is_good_muon, axis=1)
+    return events
+
+
+def _build_scouting_lepton_collections(events):
+    required_fields = [
+        "ScoutingElectron_pt",
+        "ScoutingElectron_eta",
+        "ScoutingElectron_phi",
+        "ScoutingElectron_m",
+        "ScoutingElectron_sigmaIetaIeta",
+        "ScoutingElectron_dEtaIn",
+        "ScoutingElectron_dPhiIn",
+        "ScoutingElectron_hOverE",
+        "ScoutingElectron_ecalIso",
+        "ScoutingElectron_hcalIso",
+        "ScoutingElectron_trackIso",
+        "ScoutingMuonVtx_pt",
+        "ScoutingMuonVtx_eta",
+        "ScoutingMuonVtx_phi",
+        "ScoutingMuonVtx_m",
+        "ScoutingMuonVtx_type",
+        "ScoutingPFCandidate_pt",
+        "ScoutingPFCandidate_eta",
+        "ScoutingPFCandidate_phi",
+        "ScoutingPFCandidate_mass",
+        "ScoutingPFCandidate_pdgId",
+        "ScoutingPFCandidate_vertexIndex",
+    ]
+
+    if any(field not in events.fields for field in required_fields):
+        return None, None
+
+    electrons = ak.zip(
+        {
+            "pt": events["ScoutingElectron_pt"],
+            "eta": events["ScoutingElectron_eta"],
+            "iso": events["ScoutingElectron_miniIso"] if "ScoutingElectron_miniIso" in events.fields else _compute_mini_isolation(events, "ScoutingElectron"),
+            "id": _compute_electron_id(events),
+        }
+    )
+
+    muons = ak.zip(
+        {
+            "pt": events["ScoutingMuonVtx_pt"],
+            "eta": events["ScoutingMuonVtx_eta"],
+            "iso": events["ScoutingMuonVtx_miniIso"] if "ScoutingMuonVtx_miniIso" in events.fields else _compute_mini_isolation(events, "ScoutingMuonVtx"),
+            "id": _compute_muon_id(events),
+        }
+    )
+
+    return electrons, muons
+
+def __get_number_of_veto_leptons(
+        events,
+        electron_extra_condition=None,
+        muon_extra_condition=None,
+    ):
+
+    electrons, muons = _build_scouting_lepton_collections(events)
+    if electrons is None or muons is None:
+        return np.zeros(len(events), dtype=np.int64)
+
+    electron_condition = obj.is_veto_electron(electrons)
+    if electron_extra_condition is not None:
+        electron_condition = electron_condition & electron_extra_condition
+
+    muon_condition = obj.is_veto_muon(muons)
+    if muon_extra_condition is not None:
+        muon_condition = muon_condition & muon_extra_condition
+
+    veto_electrons = electrons[electron_condition]
+    veto_muons = muons[muon_condition]
+    n_veto_electrons = ak.count(veto_electrons.pt, axis=1)
+    n_veto_muons = ak.count(veto_muons.pt, axis=1)
+    n_veto_leptons = n_veto_electrons + n_veto_muons
+
+    return n_veto_leptons
+
+
+def add_n_lepton_veto_branch(events):
+    n_veto_leptons = __get_number_of_veto_leptons(
+        events,
+        electron_extra_condition=None,
+        muon_extra_condition=None,
+    )
+
+    events = ak.with_field(
+        events,
+        n_veto_leptons,
+        "nVetoLeptons",
+    )
+
+    return events
  
 
-#def apply_isolated_lepton_veto(
-#        events,
-#        electron_extra_condition=None,
-#        muon_extra_condition=None,
-#        revert=False,
-#    ):
-#    n_veto_leptons = __get_number_of_veto_leptons(
-#        events,
-#        electron_extra_condition=electron_extra_condition,
-#        muon_extra_condition=muon_extra_condition,
-#    )
-#
-#    if revert:
-#        filter = (n_veto_leptons != 0)
-#    else:
-#        filter = (n_veto_leptons == 0)
-#    events = events[filter]
-#
-#    return events
+def apply_isolated_lepton_veto(
+        events,
+        electron_extra_condition=None,
+        muon_extra_condition=None,
+        revert=False,
+    ):
+    n_veto_leptons = __get_number_of_veto_leptons(
+        events,
+        electron_extra_condition=electron_extra_condition,
+        muon_extra_condition=muon_extra_condition,
+    )
+
+    if revert:
+        filter = (n_veto_leptons != 0)
+    else:
+        filter = (n_veto_leptons == 0)
+    events = events[filter]
+
+    return events
+
+
+def add_scouting_photon_branches(events):
+    photons = ak.zip(
+        {
+            "pt": events["ScoutingPhoton_pt"],
+            "eta": events["ScoutingPhoton_eta"],
+            "phi": events["ScoutingPhoton_phi"],
+            "mass": events["ScoutingPhoton_m"],
+            "hOverE": events["ScoutingPhoton_hOverE"],
+        },
+        with_name="PtEtaPhiMLorentzVector",
+    )
+    is_good = obj.is_good_scouting_photon(photons)
+    events["ScoutingPhoton_isGood"] = is_good
+
+    good_photons = photons[is_good]
+    n_photons = ak.num(photons)
+    is_good_flat = ak.to_numpy(ak.flatten(is_good))
+    isolation_good = photon_vars.calculate_photon_inter_isolation(good_photons, cone_radius=0.5) # need to discuss the radius 
+    isolation = np.full(len(is_good_flat), -1.0)
+    isolation[is_good_flat] = ak.to_numpy(ak.flatten(isolation_good))
+    events["ScoutingPhoton_inter_isolation_dR0p5"] = ak.unflatten(isolation, n_photons)
+
+    return events
+
 
 def add_analysis_branches(events, jets="ScoutingFatPFJetRecluster"):
 
@@ -380,8 +432,19 @@ def add_analysis_branches(events, jets="ScoutingFatPFJetRecluster"):
     events["DeltaEtaJ0J1FatJet"] = event_vars.calculate_delta_eta(good_jets_ak8_lv)
     
     #add minimum delta phi between the MET and the two leading jets
-    events["DeltaPhiMinFatJetMET"] = event_vars.calculate_delta_phi_min(good_jets_ak8_lv, met)
-    
+    events["DeltaPhiMinFatJetMET"] = as_type(event_vars.calculate_delta_phi_min(good_jets_ak8_lv[:, :2], met), np.float64)      # as_type: otherwise option type and the skim cannot be written
+
+    #add HT: 
+    ht_jets = (events["ScoutingPFJet_pt"] > 30.) & (abs(events["ScoutingPFJet_eta"]) < 2.5)
+    events["HT"] = ak.sum(events["ScoutingPFJet_pt"][ht_jets], axis=1)
+
+    return events
+
+
+def add_neutral_fraction_branches(events, jets="ScoutingFatPFJetRecluster"):
+    """Neutral fraction NF = NEMF + NHEF of every jet """
+    events[f"{jets}_neutralEF"] = events[f"{jets}_neEmEF"] + events[f"{jets}_neHEF"]
+    events["NeutralEFMinJ0J1FatJet"] = as_type(ak.min(events[f"{jets}_neutralEF"][events[f"{jets}_isGood"]][:, :2], axis=1), np.float32)      # as_type: otherwise option type and the skim cannot be written
     return events
 
 
